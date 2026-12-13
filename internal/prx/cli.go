@@ -204,14 +204,15 @@ func runBodyLines(args []string, stdin io.Reader, stdout io.Writer, gh GitHubCli
 	if err != nil {
 		return ExitGitHubAPIError, apiError(err)
 	}
-	newBody, oldContent, newContent, err := replaceBodyLineRange(pr.Body, rng, replacement)
+	newBody, oldContent, err := replaceBodyLineRange(pr.Body, rng, replacement)
 	if err != nil {
 		return ExitValidationError, err
 	}
 	if err := validateLineRangeGuards(oldContent, *expectSHA, *expectFile); err != nil {
 		return ExitValidationError, err
 	}
-	diff := renderBodyRangeDiff(*lineRange, oldContent, newContent)
+	// A valid range always has at least one line, even when its text is empty.
+	diff := renderBodyRangeDiff(*lineRange, oldContent+"\n", replacement)
 	if newBody == pr.Body {
 		return writeNoChanges(stdout, *jsonOut, commandResult{Target: "pull_request_body", PullNumber: prNumber, Range: *lineRange, URL: pr.URL})
 	}
@@ -658,35 +659,29 @@ func readBodyLineRange(body string, rng lineRange) (string, error) {
 	return strings.Join(lines[rng.Start-1:rng.End], "\n"), nil
 }
 
-func replaceBodyLineRange(body string, rng lineRange, replacement string) (string, string, string, error) {
+func replaceBodyLineRange(body string, rng lineRange, replacement string) (string, string, error) {
 	lines, hadFinalNewline := bodyLines(body)
 	if len(lines) == 0 {
-		return "", "", "", validationError("body is empty", "Choose a PR body that has lines to replace.", "gh-prx body lines 123 --range 1:1 --file section.md --dry-run")
+		return "", "", validationError("body is empty", "Choose a PR body that has lines to replace.", "gh-prx body lines 123 --range 1:1 --file section.md --dry-run")
 	}
 	if rng.End > len(lines) {
-		return "", "", "", validationError("range exceeds body length", fmt.Sprintf("The PR body has %d lines; choose a range inside it.", len(lines)), "gh-prx body read 123")
+		return "", "", validationError("range exceeds body length", fmt.Sprintf("The PR body has %d lines; choose a range inside it.", len(lines)), "gh-prx body read 123")
 	}
 	oldContent := strings.Join(lines[rng.Start-1:rng.End], "\n")
-	newContent := strings.TrimSuffix(replacement, "\n")
 	replacementLines := splitLines(replacement)
 	newLines := make([]string, 0, len(lines)-(rng.End-rng.Start+1)+len(replacementLines))
 	newLines = append(newLines, lines[:rng.Start-1]...)
 	newLines = append(newLines, replacementLines...)
 	newLines = append(newLines, lines[rng.End:]...)
 	newBody := strings.Join(newLines, "\n")
-	if hadFinalNewline && newBody != "" {
+	if len(newLines) > 0 && (hadFinalNewline || newLines[len(newLines)-1] == "") {
 		newBody += "\n"
 	}
-	return newBody, oldContent, newContent, nil
+	return newBody, oldContent, nil
 }
 
 func bodyLines(body string) ([]string, bool) {
-	hadFinalNewline := strings.HasSuffix(body, "\n")
-	body = strings.TrimSuffix(body, "\n")
-	if body == "" {
-		return nil, hadFinalNewline
-	}
-	return strings.Split(body, "\n"), hadFinalNewline
+	return splitLines(body), strings.HasSuffix(body, "\n")
 }
 
 func validateLineRangeGuards(oldContent, expectSHA, expectFile string) error {

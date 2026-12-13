@@ -803,3 +803,21 @@ func TestCommentUpsertRejectsDuplicateMarkerBlocksInsideMatchedComment(t *testin
 		t.Fatalf("duplicate marker upsert updated comments: %#v", gh.updatedComments)
 	}
 }
+
+func TestBodyLinesDistinguishesBlankLineFromDeletion(t *testing.T) {
+	for _, tc := range []struct {
+		body, input, want, diff string
+	}{
+		{"old\nnext\n", "\n", "\nnext\n", " + |    1 | \n"},
+		{"old\nnext\n", "", "next\n", " - |    1 | old\n"},
+		{"old", "\n", "\n", " + |    1 | \n"},
+		{"\n", "new", "new\n", " - |    1 | \n"},
+	} {
+		gh := &fakeGitHub{expectedPRNumber: 123, pr: PullRequest{Number: 123, Body: tc.body}}
+		var stdout, stderr bytes.Buffer
+		code := Run([]string{"body", "lines", "123", "--range", "1:1", "--force", "-"}, strings.NewReader(tc.input), &stdout, &stderr, gh)
+		if code != ExitSuccess || gh.updatedPRBody != tc.want || !strings.Contains(stdout.String(), tc.diff) {
+			t.Errorf("body=%q input=%q: got %q, want %q; stdout=%q stderr=%q", tc.body, tc.input, gh.updatedPRBody, tc.want, stdout.String(), stderr.String())
+		}
+	}
+}
