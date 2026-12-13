@@ -113,9 +113,8 @@ func maxInt(a, b int) int {
 }
 
 func splitLines(content string) []string {
-	content = strings.TrimSuffix(content, "\n")
 	if content == "" {
 		return nil
 	}
-	return strings.Split(content, "\n")
+	return strings.Split(strings.TrimSuffix(content, "\n"), "\n")
 }
